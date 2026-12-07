@@ -1,0 +1,654 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Pares de color</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: one centered column. Stats row, time bar, board (size depends on difficulty) with a result overlay, status line, setup panel under the board. */
+:root {
+  --bg: #F1F2F5;
+  --surface: #FFFFFF;
+  --fg: #171A21;
+  --muted: #5D6573;
+  --line: #D8DBE2;
+  --ink: #171A21;
+  --ink-fg: #FFFFFF;
+  --warn: #D9363E;
+  --track: #E1E4EA;
+  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F1115; --surface: #181B21; --fg: #ECEEF2; --muted: #9AA1AE; --line: #2B2F38;
+    --ink: #ECEEF2; --ink-fg: #12141A; --warn: #FF6369; --track: #272B33;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F1115; --surface: #181B21; --fg: #ECEEF2; --muted: #9AA1AE; --line: #2B2F38;
+  --ink: #ECEEF2; --ink-fg: #12141A; --warn: #FF6369; --track: #272B33;
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.5 var(--font-body);
+  padding-block: 20px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.app { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+h1 { font: 700 22px/1.2 var(--font-display); margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.back {
+  flex: none; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
+  background: var(--surface); color: var(--fg); font: 500 14px var(--font-body); white-space: nowrap;
+}
+.back:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; min-width: 0; }
+.stat span { display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat strong { display: block; font: 700 26px/1.2 var(--font-display); font-variant-numeric: tabular-nums; }
+
+.timer { display: flex; align-items: center; gap: 12px; }
+.track { flex: 1; height: 10px; background: var(--track); border-radius: 99px; overflow: hidden; }
+.fill { height: 100%; background: var(--ink); border-radius: 99px; transform-origin: left center; transform: scaleX(1); }
+.fill.low { background: var(--warn); }
+.time { width: 4.5em; text-align: right; font: 600 15px var(--font-body); font-variant-numeric: tabular-nums; }
+.time.low { color: var(--warn); }
+
+.board-wrap { position: relative; }
+.board {
+  box-sizing: border-box; aspect-ratio: 1; max-width: 100%;
+  display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); gap: 10px;
+  padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+}
+.tile {
+  position: relative; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 12px;
+  background: var(--tc); cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.22s ease;
+}
+.tile:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+.tile.sel { outline: 3px solid var(--fg); outline-offset: 2px; transform: scale(0.93); }
+.tile.gone { opacity: 0; transform: scale(0.4); pointer-events: none; }
+.tile.wrong { animation: shake 0.28s ease; }
+.glyph { position: absolute; inset: 31%; background: rgba(10, 12, 16, 0.34); pointer-events: none; }
+@keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+
+.overlay {
+  position: absolute; inset: 0; border-radius: 16px; padding: 16px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+}
+.overlay h2 { font: 700 24px/1.2 var(--font-display); margin: 0; text-wrap: balance; }
+.overlay p { margin: 0; color: var(--muted); max-width: 34ch; }
+.overlay .play { margin-top: 6px; }
+
+.status { margin: 0; min-height: 1.5em; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+
+.setup {
+  display: flex; flex-direction: column; gap: 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px;
+}
+.field-label { font-size: 13px; color: var(--muted); }
+.diffs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
+.diff { position: relative; min-width: 0; }
+.diff input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.diff span {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center;
+  padding: 10px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+}
+.diff b { font: 600 15px var(--font-display); }
+.diff small { font-size: 12px; color: var(--muted); }
+.diff input:checked + span { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.diff input:focus-visible + span { outline: 3px solid var(--fg); outline-offset: 2px; }
+
+.setting { display: flex; flex-direction: column; gap: 6px; }
+.setting label { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); }
+.setting output { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.setting input { width: 100%; margin: 0; accent-color: var(--ink); }
+.setting small { font-size: 12px; color: var(--muted); }
+.setting select {
+  width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--fg); font: 500 15px var(--font-body);
+}
+.setting select:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+.setting label.check { justify-content: flex-start; align-items: center; gap: 10px; font-size: 15px; color: var(--fg); cursor: pointer; }
+.setting input[type="checkbox"] { width: 18px; height: 18px; flex: none; accent-color: var(--ink); cursor: pointer; }
+
+.play {
+  border: 0; border-radius: 10px; padding: 13px 30px; cursor: pointer;
+  background: var(--ink); color: var(--ink-fg); font: 600 16px var(--font-display);
+}
+.play:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tile, .tile.wrong { transition: none; animation: none; }
+}
+</style>
+
+<main class="app">
+  <div class="top">
+    <h1>Pares de color</h1>
+    <button class="back" id="back" type="button" hidden>Volver al menú</button>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><span>Puntos</span><strong id="score">0</strong></div>
+    <div class="stat"><span id="best-label">Récord</span><strong id="best">0</strong></div>
+    <div class="stat"><span>Nivel</span><strong id="level">1</strong></div>
+  </div>
+
+  <div class="timer">
+    <div class="track"><div class="fill" id="fill"></div></div>
+    <div class="time" id="time">30.0 s</div>
+  </div>
+
+  <div class="board-wrap">
+    <div class="board" id="board" aria-label="Cuadrícula de cuadrados de colores"></div>
+    <div class="overlay" id="overlay">
+      <h2 id="ov-title">Encuentra los pares</h2>
+      <p id="ov-text">Toca dos cuadrados del mismo color antes de que se acabe el tiempo. Cada nivel tiene menos segundos.</p>
+      <button class="play" id="continue" type="button" hidden>Continuar</button>
+    </div>
+  </div>
+
+  <p class="status" id="status" aria-live="polite"></p>
+
+  <section class="setup" id="setup">
+    <div>
+      <div class="field-label" id="diff-label">Dificultad</div>
+      <div class="diffs" role="radiogroup" aria-labelledby="diff-label">
+        <label class="diff"><input type="radio" name="diff" value="facil" checked><span><b>Fácil</b><small>16 cuadrados</small></span></label>
+        <label class="diff"><input type="radio" name="diff" value="normal"><span><b>Normal</b><small>24 cuadrados</small></span></label>
+        <label class="diff"><input type="radio" name="diff" value="extremo"><span><b>Extremo</b><small>48 cuadrados</small></span></label>
+      </div>
+    </div>
+    <div class="setting">
+      <label for="sound"><span>Sonido al tocar un cuadrado</span></label>
+      <select id="sound">
+        <option value="">Sin sonido</option>
+        <option value="madera">Madera</option>
+        <option value="cuadro-de-texto">Cuadro de texto</option>
+        <option value="parry">Parry</option>
+        <option value="sol">Sol</option>
+        <option value="corte-x">Corte X</option>
+        <option value="sacar-arma">Sacar arma</option>
+        <option value="adrenalina">Adrenalina</option>
+        <option value="killpop">Killpop</option>
+        <option value="amarillo">Amarillo</option>
+        <option value="golpe-critico">Golpe crítico</option>
+        <option value="power-up-mario">Power up (Mario)</option>
+        <option value="golpe-bate">Golpe de bate</option>
+        <option value="teletransporte">Teletransporte</option>
+        <option value="salto-donkey-kong">Salto (Donkey Kong)</option>
+        <option value="golpe-final">Golpe final (Smash)</option>
+        <option value="copiar-habilidad">Copiar habilidad (Kirby)</option>
+        <option value="moneda-mario">Moneda (Mario)</option>
+        <option value="notificacion-mando">Notificación de mando (Mario Galaxy)</option>
+        <option value="experiencia">Experiencia (Minecraft)</option>
+        <option value="menu-melee">Selección de menú (Melee)</option>
+        <option value="recoger-minecraft">Recoger (Minecraft)</option>
+        <option value="pokebola">Pokébola</option>
+        <option value="boton-roblox">Botón (Roblox)</option>
+        <option value="choque">Choque</option>
+        <option value="salto-giratorio">Salto giratorio (Mario)</option>
+      </select>
+      <label class="check" for="only-match"><input type="checkbox" id="only-match"><span>Sonar solo al completar un par</span></label>
+    </div>
+    <div class="setting">
+      <label for="volume"><span>Volumen de los efectos</span><output id="vol-out" for="volume">100%</output></label>
+      <input id="volume" type="range" min="0" max="100" step="5" value="100">
+    </div>
+    <div class="setting">
+      <label for="sound-record"><span>Sonido de nuevo récord</span></label>
+      <select id="sound-record"><option value="">Sin sonido</option></select>
+    </div>
+    <div class="setting">
+      <label for="sound-fail"><span>Sonido al perder sin récord</span></label>
+      <select id="sound-fail"><option value="">Sin sonido</option></select>
+      <small id="sound-empty">Todavía no hay sonidos para elegir en esta opción.</small>
+    </div>
+    <div class="setting">
+      <label for="sound-half"><span>Sonido al completar con la mitad del tiempo</span></label>
+      <select id="sound-half"><option value="">Sin sonido</option></select>
+    </div>
+    <div class="setting">
+      <label for="sound-floor"><span>Sonido en el tiempo mínimo</span></label>
+      <select id="sound-floor"><option value="">Sin sonido</option></select>
+      <small>Suena en cada nivel que completes cuando ya llegaste al tiempo mínimo, sin importar cuánto sobre.</small>
+    </div>
+    <div class="setting">
+      <label for="min-time"><span>Tiempo mínimo por nivel</span><output id="min-out" for="min-time">8 s</output></label>
+      <input id="min-time" type="range" min="3" max="30" step="1" value="8">
+      <small id="hint"></small>
+    </div>
+    <button class="play" id="play" type="button">Jugar</button>
+  </section>
+</main>
+
+<script>
+(function () {
+  var COLORS = [
+    { n: 'rojo',     c: '#E5484D', clip: 'circle' },
+    { n: 'naranja',  c: '#F76B15', clip: 'polygon(50% 5%,95% 90%,5% 90%)' },
+    { n: 'amarillo', c: '#E5C100', clip: 'polygon(50% 0,100% 50%,50% 100%,0 50%)' },
+    { n: 'verde',    c: '#30A46C', clip: 'polygon(25% 5%,75% 5%,100% 50%,75% 95%,25% 95%,0 50%)' },
+    { n: 'azul',     c: '#0090FF', clip: 'polygon(35% 0,65% 0,65% 35%,100% 35%,100% 65%,65% 65%,65% 100%,35% 100%,35% 65%,0 65%,0 35%,35% 35%)' },
+    { n: 'violeta',  c: '#8E4EC6', clip: 'inset(0 round 12%)' },
+    { n: 'rosa',     c: '#D6409F', clip: 'polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)' },
+    { n: 'turquesa', c: '#12A594', clip: 'polygon(50% 0,100% 38%,82% 100%,18% 100%,0 38%)' },
+    { n: 'lima',     c: '#A3D34B', clip: 'polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%)' },
+    { n: 'marrón',   c: '#9A6B3F', clip: 'polygon(0 0,100% 0,50% 100%)' },
+    { n: 'gris',     c: '#7C8794', clip: 'polygon(0 20%,100% 20%,100% 80%,0 80%)' },
+    { n: 'índigo',   c: '#3E4FCF', clip: 'polygon(50% 0,100% 100%,50% 75%,0 100%)' }
+  ];
+  /* cols x rows, number of distinct colors, starting seconds, seconds lost per level, gap in px */
+  var DIFFS = {
+    facil:   { label: 'Fácil',   cols: 4, rows: 4, colors: 8,  base: 30, step: 2, gap: 10 },
+    normal:  { label: 'Normal',  cols: 6, rows: 4, colors: 12, base: 40, step: 3, gap: 8 },
+    extremo: { label: 'Extremo', cols: 8, rows: 6, colors: 12, base: 60, step: 4, gap: 6 }
+  };
+  var PAIR_POINTS = 100, SECOND_BONUS = 10;
+  var STORE_KEY = 'pares-de-color-record', MIN_KEY = 'pares-de-color-minimo', DIFF_KEY = 'pares-de-color-dificultad';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var board = $('board'), overlay = $('overlay'), setup = $('setup'), fillEl = $('fill'), timeEl = $('time'), statusEl = $('status');
+  var minInput = $('min-time'), minOut = $('min-out'), contBtn = $('continue'), backBtn = $('back');
+
+  var diffKey = 'facil', cfg = DIFFS.facil, minTime = 8;
+  var state = 'idle', level = 1, score = 0, best = 0, bestAtStart = 0;
+  var total = cfg.base, deadline = 0, remaining = cfg.base, left = 0, selected = null, raf = 0;
+
+  try {
+    var d = localStorage.getItem(DIFF_KEY);
+    if (d && DIFFS[d]) diffKey = d;
+    var saved = parseInt(localStorage.getItem(MIN_KEY), 10);
+    if (saved >= 3 && saved <= 30) minTime = saved;
+  } catch (e) {}
+  cfg = DIFFS[diffKey];
+
+  function bestKey() { return diffKey === 'facil' ? STORE_KEY : STORE_KEY + '-' + diffKey; }
+  function loadBest() {
+    best = 0;
+    try { best = parseInt(localStorage.getItem(bestKey()), 10) || 0; } catch (e) {}
+  }
+  function levelTime(l) { return Math.max(minTime, cfg.base - cfg.step * (l - 1)); }
+
+  function showStats() {
+    $('score').textContent = score;
+    $('best').textContent = best;
+    $('best-label').textContent = 'Récord · ' + cfg.label;
+    $('level').textContent = level;
+  }
+
+  function addScore(n) {
+    score += n;
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem(bestKey(), String(best)); } catch (e) {}
+    }
+    showStats();
+  }
+
+  function showTime(sec) {
+    var s = Math.max(0, sec);
+    timeEl.textContent = s.toFixed(1) + ' s';
+    fillEl.style.transform = 'scaleX(' + Math.min(1, s / total) + ')';
+    var low = s / total < 0.25;
+    fillEl.classList.toggle('low', low);
+    timeEl.classList.toggle('low', low);
+  }
+
+  function updateHint() {
+    $('hint').textContent = 'El tiempo baja ' + cfg.step + ' s por nivel, desde ' + cfg.base + ' s, hasta llegar a este mínimo.';
+  }
+
+  function shuffle(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function buildBoard() {
+    board.textContent = '';
+    selected = null;
+    board.style.gridTemplateColumns = 'repeat(' + cfg.cols + ', 1fr)';
+    board.style.gridTemplateRows = 'repeat(' + cfg.rows + ', 1fr)';
+    board.style.aspectRatio = cfg.cols + ' / ' + cfg.rows;
+    board.style.gap = cfg.gap + 'px';
+
+    var n = cfg.cols * cfg.rows;
+    var colors = COLORS.slice(0, cfg.colors);
+    var copies = n / colors.length;
+    var deck = [];
+    colors.forEach(function (c) { for (var i = 0; i < copies; i++) deck.push(c); });
+    shuffle(deck);
+    deck.forEach(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tile';
+      b.style.setProperty('--tc', c.c);
+      b.dataset.color = c.n;
+      b.setAttribute('aria-label', 'Cuadrado ' + c.n);
+      var g = document.createElement('span');
+      g.className = 'glyph';
+      if (c.clip === 'circle') { g.style.borderRadius = '50%'; } else { g.style.clipPath = c.clip; }
+      b.appendChild(g);
+      board.appendChild(b);
+    });
+    left = n / 2;
+    statusEl.textContent = 'Pares restantes: ' + left;
+  }
+
+  function beginLevel() {
+    total = levelTime(level);
+    remaining = total;
+    buildBoard();
+    showStats();
+    showTime(total);
+    deadline = performance.now() + total * 1000;
+    state = 'playing';
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(frame);
+  }
+
+  function frame() {
+    if (state !== 'playing') return;
+    remaining = (deadline - performance.now()) / 1000;
+    showTime(remaining);
+    if (remaining <= 0) { gameOver(); return; }
+    raf = requestAnimationFrame(frame);
+  }
+
+  function startGame() {
+    score = 0; level = 1; bestAtStart = best;
+    overlay.hidden = true;
+    setup.hidden = true;
+    backBtn.hidden = false;
+    loadSound(soundId);
+    loadSound(recordSoundId);
+    loadSound(failSoundId);
+    loadSound(halfSoundId);
+    loadSound(floorSoundId);
+    beginLevel();
+  }
+
+  function levelClear() {
+    state = 'between';
+    cancelAnimationFrame(raf);
+    var bonus = Math.floor(remaining) * SECOND_BONUS;
+    addScore(bonus);
+    var levelSound = '';
+    if (total <= minTime && floorSoundId) levelSound = floorSoundId;
+    else if (remaining / total >= 0.5) levelSound = halfSoundId;
+    playSound(levelSound);
+    statusEl.textContent = 'Nivel ' + level + ' completo. +' + bonus + ' por el tiempo que sobró.';
+    setTimeout(function () {
+      if (state !== 'between') return;
+      level += 1;
+      beginLevel();
+    }, 1100);
+  }
+
+  function gameOver() {
+    state = 'over';
+    cancelAnimationFrame(raf);
+    showTime(0);
+    var record = score > bestAtStart && score > 0;
+    $('ov-title').textContent = record ? '¡Nuevo récord!' : 'Se acabó el tiempo';
+    $('ov-text').textContent = 'Nivel ' + level + ' en ' + cfg.label + ', con ' + score + ' puntos.';
+    overlay.hidden = false;
+    contBtn.hidden = false;
+    backBtn.hidden = true;
+    contBtn.focus();
+    statusEl.textContent = '';
+    playSound(record ? recordSoundId : failSoundId);
+  }
+
+  function setDifficulty(key) {
+    if (state === 'playing' || state === 'between' || !DIFFS[key]) return;
+    diffKey = key;
+    cfg = DIFFS[key];
+    try { localStorage.setItem(DIFF_KEY, key); } catch (e) {}
+    state = 'idle';
+    score = 0; level = 1; total = cfg.base;
+    loadBest();
+    buildBoard();
+    statusEl.textContent = '';
+    showStats();
+    showTime(cfg.base);
+    updateHint();
+    $('ov-title').textContent = 'Encuentra los pares';
+    $('ov-text').textContent = 'Toca dos cuadrados del mismo color antes de que se acabe el tiempo. Cada nivel tiene menos segundos.';
+    contBtn.hidden = true;
+    backBtn.hidden = true;
+    setup.hidden = false;
+    overlay.hidden = false;
+  }
+
+  var SOUND_KEY = 'pares-de-color-sonido', ONLY_KEY = 'pares-de-color-solo-par', VOL_KEY = 'pares-de-color-volumen';
+  var soundId = 'madera', onlyMatch = false, volume = 1, ctx = null, buffers = {}, loading = {}, current = null;
+  var REC_KEY = 'pares-de-color-sonido-record', FAIL_KEY = 'pares-de-color-sonido-perder';
+  var recordSoundId = '', failSoundId = '', halfSoundId = '', floorSoundId = '';
+  var HALF_KEY = 'pares-de-color-sonido-mitad', FLOOR_KEY = 'pares-de-color-sonido-minimo';
+  var LEVEL_SOUNDS = [
+    { id: 'critico', label: 'Crítico' },
+    { id: 'notificacion', label: 'Notificación' },
+    { id: 'spray', label: 'Spray' },
+    { id: 'exito', label: 'Éxito' },
+    { id: 'sobre', label: 'Tienes un sobre' },
+    { id: 'amarillo', label: 'Amarillo' },
+    { id: 'invocacion-de-luz', label: 'Invocación de luz' }
+  ];
+  /* Para agregar sonidos a estos dos menús: sumar { id: 'nombre-del-archivo', label: 'Nombre' } y publicar sonidos/nombre-del-archivo.mp3 */
+  var RECORD_SOUNDS = [
+    { id: 'reto-completado', label: 'Reto completado' },
+    { id: 'notificacion', label: 'Notificación' },
+    { id: 'exito', label: 'Éxito' },
+    { id: 'sobre', label: 'Tienes un sobre' },
+    { id: 'invocacion-de-luz', label: 'Invocación de luz' },
+    { id: 'fanfarria-ff7', label: 'Fanfarria de victoria (Final Fantasy VII)' },
+    { id: 'objeto-wind-waker', label: 'Conseguir objeto (Wind Waker)' },
+    { id: 'logro-steam', label: 'Logro (Steam)' },
+    { id: 'victoria', label: 'Victoria' },
+    { id: 'logro-xbox', label: 'Logro (Xbox 360)' }
+  ];
+  var FAIL_SOUNDS = [
+    { id: 'muerte-geometry-dash', label: 'Muerte (Geometry Dash)' },
+    { id: 'kill-fortnite', label: 'Kill (Fortnite)' },
+    { id: 'partida-perdida', label: 'Partida perdida (Brawl Stars)' },
+    { id: 'risa', label: 'Risa (Kolossos)' },
+    { id: 'pierdes-una-vida', label: 'Pierdes una vida (Mario)' },
+    { id: 'violin-triste', label: 'Violín triste' },
+    { id: 'ominoso', label: 'Ominoso' },
+    { id: 'mario-bros-2', label: 'Super Mario Bros 2' },
+    { id: 'inicio-batalla', label: 'Inicio de batalla (Undertale)' },
+    { id: 'muerte-undertale', label: 'Muerte (Undertale)' },
+    { id: 'yunque', label: 'Yunque (Minecraft)' }
+  ];
+
+  function getCtx() {
+    if (!ctx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) { try { ctx = new AC(); } catch (e) { ctx = null; } }
+    }
+    if (ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
+    return ctx;
+  }
+
+  function loadSound(id) {
+    if (!id || loading[id]) return;
+    var c = getCtx();
+    if (!c) { buffers[id] = 'fallback'; return; }
+    loading[id] = fetch('sonidos/' + id + '.mp3')
+      .then(function (r) { if (!r.ok) throw new Error('http'); return r.arrayBuffer(); })
+      .then(function (data) {
+        return new Promise(function (ok, fail) { c.decodeAudioData(data, ok, fail); });
+      })
+      .then(function (buf) { buffers[id] = buf; })
+      .catch(function () { buffers[id] = 'fallback'; });
+  }
+
+  function playSound(id) {
+    if (typeof id !== 'string') id = soundId;
+    if (!id) return;
+    var buf = buffers[id];
+    if (current) { try { current.stop(); } catch (e) {} current = null; }
+    if (buf === 'fallback') {
+      try {
+        var a = new Audio('sonidos/' + id + '.mp3');
+        a.volume = volume;
+        a.play().catch(function () {});
+      } catch (e) {}
+    } else if (buf && getCtx()) {
+      var src = ctx.createBufferSource();
+      src.buffer = buf;
+      var gain = ctx.createGain();
+      gain.gain.value = volume;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(0);
+      current = src;
+    } else {
+      loadSound(id);
+    }
+  }
+
+  function onTile(tile) {
+    if (state !== 'playing' || tile.classList.contains('gone')) return;
+    if (!onlyMatch) playSound();
+    if (tile === selected) { tile.classList.remove('sel'); selected = null; return; }
+    if (!selected) { selected = tile; tile.classList.add('sel'); return; }
+
+    var first = selected;
+    selected = null;
+    first.classList.remove('sel');
+    if (first.dataset.color === tile.dataset.color) {
+      first.classList.add('gone');
+      tile.classList.add('gone');
+      first.disabled = true; tile.disabled = true;
+      left -= 1;
+      if (onlyMatch) playSound();
+      addScore(PAIR_POINTS);
+      statusEl.textContent = left > 0 ? 'Pares restantes: ' + left : '';
+      if (left === 0) levelClear();
+    } else {
+      [first, tile].forEach(function (t) {
+        t.classList.remove('wrong');
+        void t.offsetWidth;
+        t.classList.add('wrong');
+      });
+    }
+  }
+
+  board.addEventListener('click', function (e) {
+    var t = e.target.closest('.tile');
+    if (t) onTile(t);
+  });
+  $('play').addEventListener('click', startGame);
+  contBtn.addEventListener('click', function () { setDifficulty(diffKey); });
+  backBtn.addEventListener('click', function () {
+    state = 'idle';
+    cancelAnimationFrame(raf);
+    if (current) { try { current.stop(); } catch (e) {} current = null; }
+    setDifficulty(diffKey);
+    $('play').focus();
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('input[name="diff"]'), function (r) {
+    r.checked = (r.value === diffKey);
+    r.addEventListener('change', function () { if (r.checked) setDifficulty(r.value); });
+  });
+
+  minInput.value = minTime;
+  minOut.textContent = minTime + ' s';
+  minInput.addEventListener('input', function () {
+    minTime = parseInt(minInput.value, 10);
+    minOut.textContent = minTime + ' s';
+    try { localStorage.setItem(MIN_KEY, String(minTime)); } catch (e) {}
+  });
+
+  var soundSelect = $('sound');
+  try {
+    var savedSound = localStorage.getItem(SOUND_KEY);
+    if (savedSound !== null && soundSelect.querySelector('option[value="' + savedSound + '"]')) soundId = savedSound;
+  } catch (e) {}
+  soundSelect.value = soundId;
+  var onlyBox = $('only-match');
+  try { onlyMatch = localStorage.getItem(ONLY_KEY) === '1'; } catch (e) {}
+  onlyBox.checked = onlyMatch;
+  var volInput = $('volume'), volOut = $('vol-out'), volTimer = 0;
+  try {
+    var sv = parseInt(localStorage.getItem(VOL_KEY), 10);
+    if (sv >= 0 && sv <= 100) volume = sv / 100;
+  } catch (e) {}
+  volInput.value = Math.round(volume * 100);
+  volOut.textContent = Math.round(volume * 100) + '%';
+  volInput.addEventListener('input', function () {
+    volume = parseInt(volInput.value, 10) / 100;
+    volOut.textContent = volInput.value + '%';
+    try { localStorage.setItem(VOL_KEY, volInput.value); } catch (e) {}
+    clearTimeout(volTimer);
+    volTimer = setTimeout(playSound, 150);
+  });
+  onlyBox.addEventListener('change', function () {
+    onlyMatch = onlyBox.checked;
+    try { localStorage.setItem(ONLY_KEY, onlyMatch ? '1' : '0'); } catch (e) {}
+  });
+  soundSelect.addEventListener('change', function () {
+    var id = soundSelect.value;
+    soundId = id;
+    try { localStorage.setItem(SOUND_KEY, id); } catch (e) {}
+    if (!id) return;
+    loadSound(id);
+    (loading[id] || Promise.resolve()).then(function () { if (soundId === id) playSound(); });
+  });
+  loadSound(soundId);
+
+  function setupExtraSound(selId, list, key, assign, def) {
+    var sel = $(selId), savedId = def || '';
+    list.forEach(function (s) {
+      var o = document.createElement('option');
+      o.value = s.id;
+      o.textContent = s.label;
+      sel.appendChild(o);
+    });
+    try {
+      var raw = localStorage.getItem(key);
+      if (raw !== null) savedId = raw;
+    } catch (e) {}
+    if (!list.some(function (s) { return s.id === savedId; })) savedId = '';
+    sel.value = savedId;
+    assign(savedId);
+    loadSound(savedId);
+    sel.addEventListener('change', function () {
+      var id = sel.value;
+      assign(id);
+      try { localStorage.setItem(key, id); } catch (e) {}
+      if (!id) return;
+      loadSound(id);
+      (loading[id] || Promise.resolve()).then(function () { if (sel.value === id) playSound(id); });
+    });
+  }
+  setupExtraSound('sound-record', RECORD_SOUNDS, REC_KEY, function (v) { recordSoundId = v; }, 'reto-completado');
+  setupExtraSound('sound-fail', FAIL_SOUNDS, FAIL_KEY, function (v) { failSoundId = v; }, 'violin-triste');
+  setupExtraSound('sound-half', LEVEL_SOUNDS, HALF_KEY, function (v) { halfSoundId = v; }, 'exito');
+  setupExtraSound('sound-floor', LEVEL_SOUNDS, FLOOR_KEY, function (v) { floorSoundId = v; }, 'critico');
+  $('sound-empty').hidden = FAIL_SOUNDS.length > 0;
+
+  loadBest();
+  total = cfg.base;
+  buildBoard();
+  statusEl.textContent = '';
+  showStats();
+  showTime(cfg.base);
+  updateHint();
+})();
+</script>
+
+</body></html>
